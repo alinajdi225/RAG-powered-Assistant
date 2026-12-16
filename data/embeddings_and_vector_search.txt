@@ -1,0 +1,50 @@
+EMBEDDINGS AND VECTOR SEARCH - STUDY NOTES
+
+Chapter 1: What is an embedding?
+
+An embedding is a list of numbers (a vector) that represents the meaning of a piece of data such as a word, a sentence, an image or a whole document. Embedding models are trained so that items with similar meaning end up close to each other in vector space, while unrelated items end up far apart. For example, the sentences "How do I reset my password?" and "I forgot my login credentials" produce vectors that are close together, even though they share almost no words.
+
+Typical embedding sizes range from 384 dimensions (small sentence-transformer models such as all-MiniLM-L6-v2) to 1536 or 3072 dimensions (large commercial models). More dimensions can capture more nuance, but they cost more storage and slow down search.
+
+Key idea: embeddings turn "meaning" into geometry. Once text is a vector, we can compare meanings with simple math.
+
+Chapter 2: Measuring similarity
+
+The three most common similarity measures are:
+
+1. Cosine similarity - measures the angle between two vectors and ignores their length. Values range from -1 (opposite) to 1 (identical direction). It is the default choice for text embeddings.
+2. Dot product - multiplies vectors element by element and sums the result. If vectors are normalized to length 1, the dot product equals cosine similarity.
+3. Euclidean (L2) distance - the straight-line distance between two points. Smaller means more similar.
+
+Rule of thumb: use the metric the embedding model was trained with. Most sentence-transformer models are trained with cosine similarity, so normalizing vectors and using cosine or dot product works best.
+
+Chapter 3: Sentence-transformers
+
+Sentence-transformers is an open-source Python library that provides pre-trained models for turning sentences and paragraphs into embeddings. The models are based on transformer encoders like BERT, fine-tuned with a contrastive objective: pairs of sentences with the same meaning are pulled together and unrelated pairs are pushed apart.
+
+Popular models:
+- all-MiniLM-L6-v2: 384 dimensions, very fast, good general quality. A great default for prototypes.
+- all-mpnet-base-v2: 768 dimensions, slower but more accurate.
+- multilingual models (for example paraphrase-multilingual-MiniLM-L12-v2) for non-English text.
+
+Basic usage: load the model, call model.encode(list_of_sentences), and get back a matrix with one row per sentence. These models run locally on CPU or GPU, so no API key is needed.
+
+Chapter 4: Vector databases
+
+A vector database stores embeddings together with the original text and metadata (file name, page number, date) and answers the question "which stored vectors are closest to this query vector?".
+
+Comparing every stored vector to the query (brute-force or exact search) is accurate but becomes slow with millions of vectors. Vector databases therefore use Approximate Nearest Neighbor (ANN) indexes such as HNSW (Hierarchical Navigable Small World graphs) or IVF (inverted file indexes). ANN trades a tiny amount of accuracy for a huge gain in speed.
+
+Common options:
+- ChromaDB: open-source, runs locally, stores data on disk, very easy to start with. Supports metadata filtering.
+- FAISS: a library from Meta for fast similarity search, mostly in memory. Extremely fast, but it is a library rather than a full database, so metadata handling is up to you.
+- Pinecone: a managed cloud service that scales to billions of vectors, with a free tier.
+- Others: Weaviate, Qdrant, Milvus, and pgvector (a PostgreSQL extension).
+
+Chapter 5: Practical tips
+
+- Embed the query and the documents with the same model. Vectors from different models live in different spaces and cannot be compared.
+- Chunk size matters: chunks that are too large mix several topics and dilute the embedding; chunks that are too small lose context. 500 to 1000 characters with some overlap is a common starting point.
+- Store useful metadata (source file, page, section title) so answers can cite their sources.
+- Re-embed everything if you switch embedding models.
+- Hybrid search combines vector search with keyword search (BM25). It helps when queries contain exact names, codes or rare terms that embeddings may not capture well.

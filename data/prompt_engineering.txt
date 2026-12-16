@@ -1,0 +1,45 @@
+PROMPT ENGINEERING - STUDY NOTES
+
+Chapter 1: Why prompts matter
+
+A large language model only sees the text it is given. The prompt is therefore the main way to control what the model does. The same model can give a vague answer or an excellent one depending on how clearly the task, the context and the expected output are described. Prompt engineering is the practice of designing prompts that produce reliable, useful outputs.
+
+Chapter 2: Anatomy of a good prompt
+
+A strong prompt usually contains:
+- A role or system instruction: "You are a helpful tutor who explains machine learning to beginners."
+- The task: what exactly the model should do.
+- Context: the information the model needs, for example retrieved documents in a RAG system.
+- Constraints: length, tone, language, what to do when information is missing.
+- Output format: bullet points, JSON, a table, a single word.
+
+Being specific beats being clever. "Summarize this article in 3 bullet points for a non-technical manager" works far better than "Summarize this".
+
+Chapter 3: Prompting techniques
+
+Zero-shot prompting: ask the model to perform a task with no examples. Works well for simple, common tasks.
+
+Few-shot prompting: include a handful of input/output examples in the prompt so the model can copy the pattern. Useful for classification, formatting and unusual tasks. The examples should be diverse and representative.
+
+Chain-of-thought (CoT) prompting: ask the model to reason step by step before giving the final answer. This improves accuracy on math, logic and multi-step questions, because the model can use its own intermediate text as working memory.
+
+Role prompting: give the model a persona ("You are a senior Python reviewer"). It shifts vocabulary, tone and focus.
+
+Prompt chaining: split a complex task into several smaller prompts, where the output of one becomes the input of the next. Easier to debug and often more reliable than one huge prompt.
+
+Chapter 4: Prompts for RAG systems
+
+In Retrieval-Augmented Generation, the prompt combines the user's question with retrieved chunks of text. Good RAG prompts:
+- Clearly separate the context from the question, for example with headings or delimiters.
+- Tell the model to answer only from the provided context.
+- Tell the model what to do when the context does not contain the answer, for example: "If the answer is not in the context, say you don't know." This is one of the most effective ways to reduce hallucinations.
+- Ask the model to mention which source it used when possible.
+
+For multi-turn chat, a common trick is query rewriting: before retrieval, the model rewrites a follow-up question such as "what about its drawbacks?" into a standalone question like "What are the drawbacks of FAISS?" using the chat history. Retrieval then works on the rewritten question.
+
+Chapter 5: Common pitfalls
+
+- Ambiguous instructions lead to inconsistent outputs.
+- Overly long prompts can bury the important instruction; put key instructions at the start or the end.
+- Prompt injection: text inside documents or user input can contain instructions that try to override the system prompt. Treat retrieved content as data, not as instructions.
+- Temperature: high temperature (for example 0.9) gives creative, varied answers; low temperature (0 to 0.2) gives focused, repeatable answers. For factual question answering, use a low temperature.
