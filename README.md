@@ -10,11 +10,12 @@ and Llama 3.1 8B via Ollama for generation.
 
 - **Full RAG pipeline:** load → split → embed → store → retrieve → generate
 - **PDF and TXT/MD support:** PDFs are read page by page with PyMuPDF, so answers can cite page numbers
-- **Source citations:** every answer lists the files and pages it was based on
+- **Source citations:** the model cites the passages it used (`[1]`, `[2]`), and the app lists exactly those passages with their file and page
 - **Follow-up questions:** chat history is used to rewrite follow-ups ("explain it more simply") into standalone questions before retrieval
-- **Chapter-aware retrieval:** "What are the main ideas in chapter 3?" works (see [How it works](#how-it-works))
+- **Chapter- and file-aware retrieval:** "What are the main ideas in chapter 3 of the LLM fundamentals notes?" searches only that chapter of that file (see [How it works](#how-it-works))
 - **Grounded answers:** the model is told to answer only from the retrieved context and to say so when the notes don't contain the answer
 - **Two interfaces:** a Gradio web chat and a terminal CLI with a `--debug` mode that shows the retrieved chunks
+- **Automated retrieval tests:** `pytest` checks that sample questions still find the right file and chapter after changes to chunking or embeddings
 
 ## Tech stack
 
@@ -56,9 +57,10 @@ flowchart LR
 ### 2. Answering: [`src/rag.py`](src/rag.py)
 
 1. **Rewrite:** if there is chat history, the LLM rewrites the follow-up into a standalone question. For example, *"Which one would you pick?"* becomes *"Which vector database would you pick for a local prototype?"*. Without this step, retrieval would search for "which one".
-2. **Retrieve:** the question is embedded and the top-4 most similar chunks are fetched. If the question mentions a chapter ("chapter 3"), a **metadata filter** restricts the search to that chapter.
+2. **Retrieve:** the question is embedded and the top-4 most similar chunks are fetched. If the question mentions a chapter ("chapter 3") and/or a notes file ("the LLM fundamentals notes" or `llm_fundamentals.pdf`), a **metadata filter** restricts the search to those chunks. Both conditions are combined with Chroma's `$and`. If that returns nothing (for example, the file has no chapter 9), the search falls back to the file only, then to no filter.
 3. **Augment:** a system prompt with grounding rules, the recent chat history, and the numbered context chunks plus the question are combined into the prompt. For a follow-up, the rewritten question is added next to the original, so a request like *"explain it more simply"* is applied to the right topic.
-4. **Generate:** `llama3.1:8b` answers at low temperature, and the app shows the unique sources of the retrieved chunks. When the notes don't contain the answer, no sources are shown.
+4. **Generate:** `llama3.1:8b` answers at low temperature and cites the numbered chunks it used, for example `[1]` or `[2][3]`. The app lists only the cited chunks as sources, numbered the same way, or all retrieved chunks if the model cited none.
+5. **Detect "not found":** when the model says the notes don't contain the answer, no sources are shown. The check matches the refusal anywhere in the answer and in common variants ("Sorry, I couldn't find any information about X in your notes"), not only an exact sentence. An answer that cites passages still counts as found, even if part of the question isn't covered.
 
 ### Why the chapter handling was needed
 
@@ -70,7 +72,9 @@ While testing retrieval, I found that *"What are the main ideas in chapter 3?"* 
 | + contextual chunk headers | 1 of 4 from chapter 3 |
 | + metadata filter on `chapter_num` | **4 of 4 from chapter 3** |
 
-You can reproduce this with `python -m scripts.check_retrieval`, which shows retrieval results and similarity scores without calling the LLM.
+The chapter filter alone wasn't enough, though. Every sample file has a "Chapter 3", so *"Summarize chapter 3 of the prompt engineering notes"* returned 3 of 4 chunks from chapter 3 of the **LLM fundamentals** notes. The question now also filters on the file it names (`chapter_num` **and** `source`), which returns only the prompt engineering chunk.
+
+You can reproduce this with `python -m scripts.check_retrieval`, which shows retrieval results, similarity scores and the filter used, without calling the LLM. The same cases are automated in the [tests](#testing).
 
 ## Project structure
 
@@ -86,6 +90,8 @@ You can reproduce this with `python -m scripts.check_retrieval`, which shows ret
 │   ├── make_sample_pdfs.py        # builds the sample PDFs in data/
 │   ├── check_retrieval.py         # inspect retrieval + scores (no LLM)
 │   └── run_sample_questions.py    # runs test conversations → docs/sample_outputs.md
+├── tests/
+│   └── test_retrieval.py          # filter, "not found" and retrieval-quality tests (pytest)
 ├── docs/sample_outputs.md         # generated answers to the sample questions
 ├── screenshots/
 ├── requirements.txt
@@ -144,17 +150,33 @@ python -m src.ingest                  # data/
 python -m src.ingest --data my_notes  # any folder
 ```
 
+## Testing
+
+```bash
+python -m pytest
+```
+
+The tests in [`tests/test_retrieval.py`](tests/test_retrieval.py) don't need Ollama:
+
+- **Filters:** which metadata filters a question produces. For example, a topic like "RAG" must not be mistaken for the file `rag_explained.pdf`.
+- **"Not found" and citations:** refusal variants are detected, and only valid cited passages are listed as sources.
+- **Retrieval quality:** questions run against the real index. Questions naming a chapter and a file must return only chunks from that chapter of that file. For plain questions, the expected chapter must be in the top 3 results.
+
+Run them after changing chunking, chunk headers, the embedding model or `TOP_K`, to catch a drop in retrieval quality. The retrieval tests are skipped if the index hasn't been built yet (`python -m src.ingest`).
+
 ## Sample questions and outputs
 
-**1. Question about a specific chapter** (a metadata filter limits the search to chapter 3)
+**1. Question about a specific chapter** (a metadata filter limits the search to chapter 3 of that file)
 
 > **Q:** What are the main ideas in chapter 3 of the LLM fundamentals notes?
 >
-> **A:** According to the notes, the main ideas of Chapter 3 are:
-> - Transformers replaced RNNs because self-attention processes all tokens in parallel and captures long-range relationships.
-> - Multi-head attention and positional encodings are the other essential ingredients.
+> **A:** The main ideas of Chapter 3 are:
+> - Transformers replaced RNNs because self-attention processes all tokens in parallel and captures long-range relationships [1]
+> - Multi-head attention and positional encodings are the other essential ingredients [1]
+> - A Transformer block combines multi-head attention with a feed-forward network, residual connections, and layer normalization [1]
+> - There are three main families of Transformers: encoder-only (e.g. BERT), decoder-only (e.g. GPT, Llama, Mistral) and encoder-decoder (e.g. T5) [1]
 >
-> *Sources: llm_fundamentals.pdf (p. 2); llm_fundamentals.pdf (p. 1)*
+> *Sources: [1] llm_fundamentals.pdf (p. 2)*
 
 **2. Follow-up question** ("which one" is rewritten into a standalone question before retrieval)
 
@@ -165,9 +187,9 @@ python -m src.ingest --data my_notes  # any folder
 > **Q:** Which one would you pick for a quick local prototype, and why?
 > *Rewritten for retrieval:* Which vector database would you pick for a quick local prototype, and why?
 >
-> **A:** Based on your notes, I would pick ChromaDB for a quick local prototype. According to your notes, ChromaDB is "very easy to start with" and "runs locally", which makes it a good choice for a quick prototype.
+> **A:** Based on your notes, I would pick ChromaDB for a quick local prototype. The reason is that it is described as "very easy to start with" and "runs locally", which suggests that it has a low barrier to entry and can be set up quickly. [1]
 >
-> *Sources: embeddings_and_vector_search.txt; llm_fundamentals.pdf (p. 1)*
+> *Sources: [1] embeddings_and_vector_search.txt*
 
 **3. Question not covered by the notes** (the assistant refuses instead of using outside knowledge)
 
@@ -213,3 +235,4 @@ All settings live in [`src/config.py`](src/config.py) and can be overridden in `
 - Embeddings capture meaning, not structure. Questions about document structure ("chapter 3") need metadata.
 - Chat needs query rewriting. Follow-up questions are often useless as search queries on their own.
 - A clear "say you don't know" instruction plus low temperature keeps a local 8B model grounded in the notes.
+- Every fix needs a test. Automated retrieval checks make it safe to change chunking or embeddings without silently breaking questions that used to work.
